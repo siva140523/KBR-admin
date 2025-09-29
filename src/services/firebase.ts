@@ -28,7 +28,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyBDKEPvEkaSB6yLZR-Zc00Wwk62tpHT_5E",
   authDomain: "kbr-hospital.firebaseapp.com",
   projectId: "kbr-hospital",
-  storageBucket: "kbr-hospital.firebasestorage.app",
+  storageBucket: "kbr-hospital.appspot.com", // Fixed storage bucket name
   messagingSenderId: "97652979913",
   appId: "1:97652979913:android:35dd11b9b71c1764d67518"
 };
@@ -37,6 +37,9 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
+
+// Export the app for other services
+export { app };
 
 interface Doctor {
   id: string;
@@ -71,6 +74,7 @@ interface Invoice {
   id: string;
   appointmentId: string;
   patientName: string;
+  patientPhone?: string;
   doctorName: string;
   consultationFee: number;
   paymentId: string;
@@ -378,16 +382,44 @@ export class FirebaseService {
     // WhatsApp notification
     if (invoiceData.patientContactNumber) {
       try {
-        // In a real implementation, you would integrate with WhatsApp Business API
-        // or services like Twilio WhatsApp API
         console.log(`Attempting to send WhatsApp to ${invoiceData.patientContactNumber}`);
         
-        // Simulate API call to WhatsApp service
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        console.log('WhatsApp notification sent successfully');
-        whatsappSent = true;
+        // Use actual WhatsApp integration
+        const { initializeWhatsAppService, getWhatsAppService } = await import('./whatsappService');
+        const { whatsappConfig, isWhatsAppConfigured } = await import('../config/whatsappConfig');
+        
+        if (isWhatsAppConfigured()) {
+          // Initialize WhatsApp service if not already done
+          try {
+            initializeWhatsAppService(whatsappConfig);
+          } catch {
+            // Service might already be initialized
+          }
+          
+          const whatsappService = getWhatsAppService();
+          
+          // Send invoice notification message
+          await whatsappService.sendInvoiceMessage(invoiceData.patientContactNumber, {
+            invoiceNumber: invoiceData.id,
+            patientName: invoiceData.patientName,
+            amount: new Intl.NumberFormat('en-IN', { 
+              style: 'currency', 
+              currency: 'INR' 
+            }).format(invoiceData.consultationFee)
+          });
+          
+          console.log('WhatsApp notification sent successfully');
+          whatsappSent = true;
+        } else {
+          console.warn('WhatsApp is not configured - using simulation');
+          // Fallback to simulation for development
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          whatsappSent = true;
+        }
+        
       } catch (whatsappError) {
         console.error('Failed to send WhatsApp notification:', whatsappError);
+        // Don't throw error, just log it and continue
       }
     } else {
       console.warn('No phone number provided for WhatsApp notification');

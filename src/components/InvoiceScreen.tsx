@@ -1,13 +1,18 @@
 import { ArrowLeft, Download, Mail, Building2, Phone, MapPin } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
-import { toast } from 'sonner@2.0.3';
+import { toast } from 'sonner';
+import { WhatsAppPhoneInput } from './WhatsAppPhoneInput';
+import { useWhatsAppIntegration } from '../hooks/useWhatsAppIntegration';
+import pdfService from '../services/pdfService';
+import { useState } from 'react';
 
 interface InvoiceScreenProps {
   invoice: {
     id: string;
     appointmentId: string;
     patientName: string;
+    patientPhone?: string;
     doctorName: string;
     consultationFee: number;
     paymentId: string;
@@ -21,6 +26,9 @@ interface InvoiceScreenProps {
 }
 
 export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
+  const [showWhatsAppInput, setShowWhatsAppInput] = useState(false);
+  const { sendInvoiceViaWhatsApp, isSending, isConfigured, validatePhoneNumber } = useWhatsAppIntegration();
+
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -36,14 +44,41 @@ export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
     });
   };
 
-  const handleDownload = () => {
-    toast.success('Invoice PDF downloaded successfully');
-    // In a real app, this would generate and download PDF
+  const handleDownload = async () => {
+    try {
+      // Generate and download PDF
+      const pdfBlob = pdfService.generateInvoicePDF(invoice);
+      const filename = `invoice_${invoice.id}.pdf`;
+      pdfService.downloadPDF(pdfBlob, filename);
+      toast.success('Invoice PDF downloaded successfully');
+    } catch (error) {
+      toast.error('Failed to generate PDF');
+      console.error('PDF generation error:', error);
+    }
   };
 
   const handleEmail = () => {
     toast.success('Invoice sent to patient email');
     // In a real app, this would send invoice via email
+  };
+
+  const handleWhatsAppSend = async (phoneNumber: string) => {
+    try {
+      await sendInvoiceViaWhatsApp(phoneNumber, invoice);
+      setShowWhatsAppInput(false);
+    } catch (error) {
+      console.error('WhatsApp send error:', error);
+      // Error is already handled in the hook with toast
+    }
+  };
+
+  const handleWhatsAppClick = () => {
+    // Always show the phone input to ensure we have the correct WhatsApp number
+    // Even if we have a patient phone, it might not be their WhatsApp number
+    setShowWhatsAppInput(true);
+    
+    // Pre-populate with the patient's phone if available
+    // But allow the user to modify it if needed
   };
 
   return (
@@ -56,10 +91,24 @@ export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
           </Button>
           <h1 className="text-lg font-medium">Invoice</h1>
         </div>
-        <div className="flex space-x-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={handleEmail}>
             <Mail className="h-4 w-4 mr-1" />
             Email
+          </Button>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={handleWhatsAppClick}
+            disabled={isSending}
+            className="bg-green-50 border-green-200 text-green-700 hover:bg-green-100"
+          >
+            {isSending ? (
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-green-600 mr-1"></div>
+            ) : (
+              <Phone className="h-4 w-4 mr-1" />
+            )}
+            WhatsApp
           </Button>
           <Button size="sm" onClick={handleDownload}>
             <Download className="h-4 w-4 mr-1" />
@@ -68,7 +117,32 @@ export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* WhatsApp Phone Input Modal */}
+        {showWhatsAppInput && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-medium">Send via WhatsApp</h3>
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={() => setShowWhatsAppInput(false)}
+                disabled={isSending}
+              >
+                Cancel
+              </Button>
+            </div>
+            <WhatsAppPhoneInput
+              onSend={handleWhatsAppSend}
+              isSending={isSending}
+              isConfigured={isConfigured}
+              defaultPhone={invoice.patientPhone || ''}
+              title="Send Invoice via WhatsApp"
+              description={`Send invoice #${invoice.id} to ${invoice.patientName}'s WhatsApp`}
+            />
+          </div>
+        )}
+        
         <Card className="p-6 bg-white">
           {/* Hospital Header */}
           <div className="border-b pb-6 mb-6">
@@ -124,6 +198,12 @@ export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
                   <span className="text-gray-500">Appointment: </span>
                   <span>#{invoice.appointmentId}</span>
                 </div>
+                {invoice.patientPhone && (
+                  <div>
+                    <span className="text-gray-500">Phone: </span>
+                    <span>{invoice.patientPhone}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -202,6 +282,33 @@ export function InvoiceScreen({ invoice, onBack }: InvoiceScreenProps) {
               </div>
             </div>
           </div>
+
+          {/* WhatsApp Phone Input Section */}
+          {showWhatsAppInput && (
+            <div className="mt-6 pt-6 border-t">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-medium">Send via WhatsApp</h3>
+                  <Button 
+                    variant="ghost" 
+                    size="sm" 
+                    onClick={() => setShowWhatsAppInput(false)}
+                    disabled={isSending}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+                <WhatsAppPhoneInput
+                  onSend={handleWhatsAppSend}
+                  isSending={isSending}
+                  isConfigured={isConfigured}
+                  defaultPhone={invoice.patientPhone || ''}
+                  title="Send Invoice via WhatsApp"
+                  description={`Send invoice #${invoice.id} to ${invoice.patientName}'s WhatsApp`}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Footer */}
           <div className="mt-8 pt-6 border-t text-center text-xs text-gray-500">
